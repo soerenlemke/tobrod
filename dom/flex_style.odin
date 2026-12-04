@@ -162,8 +162,8 @@ parse_flex_shorthand :: proc(f: ^Flex, value: string) {
 	grow, shrink: f32 = 1, 1
 	basis := px(0)
 	numbers := 0
-	rest := value
-	for word in strings.fields_iterator(&rest) {
+	// outside of brackets: clamp(11rem, 13vw, 14rem) is one word (odin-lang.org)
+	for word in split_outside_parens(value, context.temp_allocator) {
 		if n, ok := strconv.parse_f32(word); ok && numbers < 2 {
 			if numbers == 0 {
 				grow = n

@@ -465,7 +465,7 @@ test_css_report :: proc(t: ^testing.T) {
 	defer css_report_destroy(&report)
 	doc, err := parse(`<html><head><style>
 		p { text-indent: 1px; color: red; display: contents }
-		.s { --gap: 4px; position: sticky; width: calc(100% - 2em); font-size: calc(1em + 2px); margin-left: calc(min(1px, 2px) + 1em); margin-right: calc(var(--gap)*-1) }
+		.s { --gap: 4px; position: sticky; width: calc(100% - 2em); font-size: calc(1em + 2px); margin-left: calc(min(1px, 2px) + 1em); margin-right: calc(var(--gap)*-1); margin-top: min(1ch, 2px) }
 	</style></head><body><p>a</p><p class="s">b</p><div style="text-overflow: ellipsis"></div></body></html>`, report = &report)
 	if e, ok := err.?; ok {
 		testing.fail_now(t, e.message)
@@ -480,7 +480,8 @@ test_css_report :: proc(t: ^testing.T) {
 	testing.expect(t, !("calc() in width" in report.values), "calc() in width is supported")
 	testing.expect(t, !("calc() in margin-right" in report.values), "calc() with var() is supported")
 	testing.expect_value(t, report.values["calc() in font-size"], 1)
-	testing.expect_value(t, report.values["calc() in margin-left"], 1) // min() is not
+	testing.expect(t, !("calc() in margin-left" in report.values), "min() in a calc() is supported")
+	testing.expect_value(t, report.values["calc() in margin-top"], 1) // ch is not
 }
 
 @(test)

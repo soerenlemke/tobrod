@@ -102,7 +102,12 @@ copy_children :: proc(lxb_doc: ^lxb.Html_Document, from: ^lxb.Dom_Node, to: ^Nod
 			node.tag = strings.clone(lxb.element_name(element), allocator)
 			node.attributes = copy_attributes(element, allocator)
 			own_props: ^Custom_Props
-			node.style, own_props = compute_style(node, element, to.style, props, sheets, report)
+			{
+				// the expressions of calc() lengths in the style live as long
+				// as the document (Length.expr)
+				context.allocator = allocator
+				node.style, own_props = compute_style(node, element, to.style, props, sheets, report)
+			}
 			// were in the temp allocator
 			node.style.mask.image = strings.clone(node.style.mask.image, allocator)
 			node.style.background_image.image = strings.clone(node.style.background_image.image, allocator)

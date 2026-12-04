@@ -46,7 +46,7 @@ apply_transform_declaration :: proc(style: ^Style, property, value: string) {
 			style.transform = t
 		}
 	case "transform-origin", "-webkit-transform-origin":
-		words := strings.fields(v, context.temp_allocator)
+		words := split_outside_parens(v, context.temp_allocator)
 		if len(words) == 3 {
 			words = words[:2] // the z offset
 		}
