@@ -381,9 +381,39 @@ measure_contents :: proc(b: ^Builder, node: ^dom.Node, width: f32) -> f32 {
 	return measure(b, node, width, nil)
 }
 
+// What a trial layout depends on: it always starts fresh at x = 0, without
+// floats from outside, so the same node in the same width measures the same.
+@(private)
+Measure_Key :: struct {
+	node:  ^dom.Node,
+	width: f32,
+	self:  bool, // the node itself (measure_node), not only its children
+}
+
 // A trial layout of root (or, without root, of the children of node).
+//
+// Results are cached for the whole build: a flex or grid item is measured
+// twice (min- and max-content), and inside each trial layout a nested
+// container measures its items again. Without the cache that is 2^depth
+// trial layouts for nested containers (GitHub's page layout nests about 20
+// and never finished).
 @(private)
 measure :: proc(b: ^Builder, node: ^dom.Node, width: f32, root: ^dom.Node) -> f32 {
+	key := Measure_Key{node, width, root != nil}
+	if b.measured != nil {
+		if extent, ok := b.measured[key]; ok {
+			return extent
+		}
+	}
+	extent := measure_uncached(b, node, width, root)
+	if b.measured != nil {
+		b.measured[key] = extent
+	}
+	return extent
+}
+
+@(private)
+measure_uncached :: proc(b: ^Builder, node: ^dom.Node, width: f32, root: ^dom.Node) -> f32 {
 	scratch: Layout
 	if virtual.arena_init_growing(&scratch.arena) != nil {
 		return 0
@@ -405,6 +435,7 @@ measure :: proc(b: ^Builder, node: ^dom.Node, width: f32, root: ^dom.Node) -> f3
 		image_sizes = b.image_sizes,
 		measuring   = true,
 		unfloat     = root,
+		measured    = b.measured,
 	}
 	trial.line.allocator = allocator
 	trial.line_images.allocator = allocator
