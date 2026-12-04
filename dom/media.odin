@@ -8,6 +8,14 @@ import "core:strings"
 // matching block are "unwrapped" (kept without the @media around them), a
 // block that doesn't match is removed.
 //
+// lexbor skips @supports and @layer blocks too, and pages put a lot into
+// them (all of GitHub's Primer components are in @layer, a fifth of
+// Wikipedia's CSS in @supports). A @supports block is unwrapped when its
+// condition holds for tobrod (supports.odin), a @layer block always: its
+// rules stay where they are, the order of cascade layers is not modelled
+// (layered rules should lose against unlayered ones). @container blocks stay
+// skipped: the container's size is not known while styles are computed.
+//
 // The queries are evaluated once, for the viewport size at load time.
 
 // What the media queries are evaluated against.
@@ -43,7 +51,7 @@ write_media_unwrapped :: proc(b: ^strings.Builder, css: string, env: Media_Env, 
 			depth += 1
 		case css[i] == '}':
 			depth = max(depth - 1, 0)
-		case depth == 0 && has_prefix_fold(css[i:], "@media"):
+		case depth == 0 && (has_prefix_fold(css[i:], "@media") || has_prefix_fold(css[i:], "@supports") || is_layer_block(css, i)):
 			// flush the plain CSS before the block
 			if !only_media {
 				strings.write_string(b, css[plain_start:i])
@@ -53,8 +61,16 @@ write_media_unwrapped :: proc(b: ^strings.Builder, css: string, env: Media_Env, 
 				return // broken CSS: drop the rest
 			}
 			close := matching_brace(css, open)
-			query := strings.trim_space(css[i + len("@media"):open])
-			if media_query_list_matches(query, env) {
+			matches: bool
+			switch {
+			case has_prefix_fold(css[i:], "@media"):
+				matches = media_query_list_matches(strings.trim_space(css[i + len("@media"):open]), env)
+			case has_prefix_fold(css[i:], "@supports"):
+				matches = supports_condition_matches(strings.trim_space(css[i + len("@supports"):open]))
+			case:
+				matches = true // @layer name { ... }
+			}
+			if matches {
 				// nested @media inside are evaluated too; the inner CSS is
 				// written completely (it is the content we want)
 				write_media_unwrapped(b, css[open + 1:close], env, false)
@@ -314,4 +330,16 @@ matching_brace :: proc(css: string, open: int) -> int {
 @(private)
 has_prefix_fold :: proc(s, prefix: string) -> bool {
 	return len(s) >= len(prefix) && strings.equal_fold(s[:len(prefix)], prefix)
+}
+
+// "@layer name { ... }" (not the statement "@layer a, b;", which only names
+// layers and has no rules).
+@(private)
+is_layer_block :: proc(css: string, i: int) -> bool {
+	if !has_prefix_fold(css[i:], "@layer") {
+		return false
+	}
+	open := find_outside(css, i, '{')
+	semicolon := find_outside(css, i, ';')
+	return open >= 0 && (semicolon < 0 || open < semicolon)
 }

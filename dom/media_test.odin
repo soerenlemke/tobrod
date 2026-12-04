@@ -1,5 +1,6 @@
 package dom
 
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -89,4 +90,49 @@ test_media_in_parse :: proc(t: ^testing.T) {
 	defer destroy(doc)
 	testing.expect_value(t, find_element(doc.root, "p").style.color, Color{255, 0, 0, 255})
 	testing.expect_value(t, find_element(doc.root, "span").style.display, Display.None)
+}
+
+@(test)
+test_supports_condition :: proc(t: ^testing.T) {
+	cases := []struct {
+		condition: string,
+		matches:   bool,
+	} {
+		{"(display: grid)", true},
+		{"(backdrop-filter: blur(4px))", false},
+		{"not (backdrop-filter: blur(4px))", true},
+		{"(display: flex) and (gap: 1px)", true},
+		{"(display: flex) and (aspect-ratio: 1)", false},
+		{"(aspect-ratio: 1) or (margin-inline: 0)", true},
+		// Wikipedia's fallback for browsers without masks
+		{"not ((-webkit-mask-image:none) or (mask-image:none))", false},
+		{"selector(:has(a))", true},
+		{"font-tech(color-COLRv1)", false},
+		{"(--custom: 1)", true},
+	}
+	for c in cases {
+		testing.expectf(t, supports_condition_matches(c.condition) == c.matches, "%s", c.condition)
+	}
+}
+
+@(test)
+test_supports_and_layer_blocks :: proc(t: ^testing.T) {
+	// unwrapped: a matching @supports, a @layer block (also nested in
+	// @media); dropped: a failing @supports; the @layer statement stays
+	css := `@layer base, components; a{x:1} @supports (display:grid){b{x:2}} @supports (zoom:2){c{x:3}} @layer base{d{x:4} @media (min-width: 1px){e{x:5}}} @container (min-width: 1px){f{x:6}}`
+	out := apply_media_queries(css, DEFAULT_MEDIA, allocator = context.temp_allocator)
+	for rule in ([]string{"a{x:1}", "b{x:2}", "d{x:4}", "e{x:5}", "@layer base, components;", "@container"}) {
+		testing.expectf(t, strings.contains(out, rule), "%s kept in %q", rule, out)
+	}
+	testing.expectf(t, !strings.contains(out, "c{x:3}"), "the failing @supports is dropped: %q", out)
+	testing.expectf(t, !strings.contains(out, "@supports") && !strings.contains(out, "@layer base{"), "no wrappers left: %q", out)
+
+	// and through the cascade, also for a <style> element
+	doc, err := parse(`<style>@layer x { p { color: red } } @supports (display: grid) { span { color: blue } }</style><p>a</p><span>b</span>`)
+	if e, failed := err.?; failed {
+		testing.fail_now(t, e.message)
+	}
+	defer destroy(doc)
+	testing.expect_value(t, find_element(doc.root, "p").style.color, Color{255, 0, 0, 255})
+	testing.expect_value(t, find_element(doc.root, "span").style.color, Color{0, 0, 255, 255})
 }

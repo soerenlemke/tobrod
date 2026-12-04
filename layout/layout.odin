@@ -178,6 +178,9 @@ build :: proc(doc: ^dom.Document, viewport: [2]f32, measure: Measure_Text, image
 	b.fixed_waiting.allocator = allocator
 	b.inline_fragments.allocator = allocator
 	b.line_blocks.allocator = allocator
+	measured := make(map[Measure_Key]f32)
+	defer delete(measured)
+	b.measured = &measured
 
 	// the initial containing block: absolute elements without a positioned
 	// ancestor are placed against the first screen of the page
@@ -275,6 +278,7 @@ Builder :: struct {
 	line_blocks:    [dynamic]Inline_Block_Item, // inline blocks of the current line, see inline_block.odin
 	last_box:       Placed_Box, // border box of the block (or table, flex container) laid out last
 	overflow:       f32,  // bottom of absolute elements: the page grows with them
+	measured:       ^map[Measure_Key]f32, // trial layouts done so far, shared by all builders of a build (see measure)
 }
 
 // The top edge of an open block. It is only known once the collapsed margin
