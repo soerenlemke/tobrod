@@ -49,6 +49,18 @@ test_flex_row :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_flex_order :: proc(t: ^testing.T) {
+	// sorted by order, document order among equal ones
+	doc, l := build_flex(t, `<div style="display: flex"><div>aa</div><div style="order: -1">bbbb</div><div style="order: 1">c</div><div>dd</div></div>`)
+	defer dom.destroy(doc)
+	defer destroy(l)
+	testing.expect_value(t, run_x(l, "bbbb"), 8)
+	testing.expect_value(t, run_x(l, "aa"), 8 + 32)
+	testing.expect_value(t, run_x(l, "dd"), 8 + 32 + 16)
+	testing.expect_value(t, run_x(l, "c"), 8 + 32 + 16 + 16)
+}
+
+@(test)
 test_flex_justify_and_gap :: proc(t: ^testing.T) {
 	doc, l := build_flex(t, `<div style="display: flex; justify-content: space-between"><span>aa</span><span>bb</span><span>cc</span></div>
 		<div style="display: flex; justify-content: center; gap: 10px"><span>dd</span><span>ee</span></div>`)

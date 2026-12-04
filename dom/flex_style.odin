@@ -4,8 +4,8 @@ import "core:strconv"
 import "core:strings"
 
 // Flexbox properties (not inherited). The container has direction, wrap,
-// justify, align_items and the gaps; the items grow, shrink, basis and
-// align_self. The layout is in layout/flex.odin.
+// justify, align_items and the gaps; the items grow, shrink, basis,
+// align_self and order. The layout is in layout/flex.odin.
 
 Flex :: struct {
 	direction:   Flex_Direction,
@@ -18,6 +18,7 @@ Flex :: struct {
 	grow:        f32,
 	shrink:      f32,    // 1 by default
 	basis:       Length, // .Auto by default: use width or the content size
+	order:       int,    // items are laid out sorted by it (also grid items)
 }
 
 Flex_Direction :: enum {
@@ -131,6 +132,12 @@ apply_flex_declaration :: proc(style: ^Style, property, value: string) {
 			f.basis = AUTO
 		} else {
 			f.basis = parse_length(value, true) or_else f.basis
+		}
+	case "order":
+		if value == "initial" {
+			f.order = 0
+		} else if n, ok := strconv.parse_int(value); ok {
+			f.order = n
 		}
 	case "flex":
 		parse_flex_shorthand(f, value)

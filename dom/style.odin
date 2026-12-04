@@ -599,7 +599,7 @@ apply_declaration :: proc(style: ^Style, property, value: string, parent: Style)
 			style.line_height = parse_line_height(value, style.font_size) or_else style.line_height
 		}
 	case "flex", "flex-direction", "flex-wrap", "flex-flow", "justify-content", "align-items", "align-self",
-	     "gap", "row-gap", "column-gap", "flex-grow", "flex-shrink", "flex-basis":
+	     "gap", "row-gap", "column-gap", "flex-grow", "flex-shrink", "flex-basis", "order":
 		apply_flex_declaration(style, property, value)
 	case "grid-gap", "grid-row-gap", "grid-column-gap":
 		// the old names of gap, row-gap and column-gap
@@ -629,7 +629,7 @@ STYLE_PROPERTIES :: [?]string {
 	"background", "background-color", "background-image", "background-size", "background-position", "background-repeat",
 	"-webkit-box-shadow", "box-shadow", "-webkit-transform", "transform", "-webkit-transform-origin", "transform-origin",
 	"flex-direction", "flex-wrap", "flex-flow", "justify-content", "align-items", "align-self",
-	"gap", "row-gap", "column-gap", "flex", "flex-grow", "flex-shrink", "flex-basis",
+	"gap", "row-gap", "column-gap", "flex", "flex-grow", "flex-shrink", "flex-basis", "order",
 	"grid-gap", "grid-row-gap", "grid-column-gap",
 	"grid-template", "grid-template-columns", "grid-template-rows", "grid-template-areas", "grid-auto-rows", "grid-auto-columns",
 	"justify-items", "justify-self", "grid-area", "grid-column", "grid-row",
