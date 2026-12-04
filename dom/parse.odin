@@ -53,8 +53,9 @@ parse :: proc(html: string, stylesheets: Stylesheet_Loader = {}, media := DEFAUL
 	defer sheets_destroy(&sheets) // runs before the document is destroyed
 
 	// <style> elements: lexbor applied them while parsing, but without their
-	// @media blocks and @imports. Add the imported stylesheets (they end up
-	// after the element's own rules, not before) and the matching @media blocks.
+	// @media, @supports and @layer blocks and @imports. Add the imported
+	// stylesheets (they end up after the element's own rules, not before) and
+	// the matching blocks.
 	style_texts := make([dynamic]string, context.temp_allocator)
 	find_style_elements(lxb_doc, lxb.document_node(lxb_doc), media, &style_texts)
 	for text in style_texts {
@@ -263,8 +264,8 @@ is_stylesheet_link :: proc(element: ^lxb.Dom_Element, env: Media_Env) -> bool {
 	return !has_media || media_query_list_matches(media, env)
 }
 
-// Collects the text of <style> elements that contain @media or @import (the
-// others are fully handled by lexbor already). lexbor ignores the media attribute of
+// Collects the text of <style> elements that contain @media, @supports,
+// @layer or @import (the others are fully handled by lexbor already). lexbor ignores the media attribute of
 // <style>, so elements whose media doesn't match are taken out of the cascade.
 @(private)
 find_style_elements :: proc(lxb_doc: ^lxb.Html_Document, node: ^lxb.Dom_Node, env: Media_Env, texts: ^[dynamic]string) {
@@ -278,7 +279,7 @@ find_style_elements :: proc(lxb_doc: ^lxb.Html_Document, node: ^lxb.Dom_Node, en
 				}
 				text := lxb.node_text_content(lxb_doc, child, context.temp_allocator)
 				lower := strings.to_lower(text, context.temp_allocator)
-				if strings.contains(lower, "@media") || strings.contains(lower, "@import") {
+				if strings.contains(lower, "@media") || strings.contains(lower, "@import") || strings.contains(lower, "@supports") || strings.contains(lower, "@layer") {
 					append(texts, text)
 				}
 				continue

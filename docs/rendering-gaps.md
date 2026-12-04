@@ -20,6 +20,7 @@ Ordered by how much they change what a page looks like, weighed against how big 
 
 - ~~**`<link media="...">` is not evaluated.**~~ Fixed: the `media` attribute of `<link>` and `<style>` is evaluated like an `@media` block. The Python docs used to load their `(prefers-color-scheme: dark)` stylesheet and turn dark.
 - ~~**`@import` in stylesheets is not followed.**~~ Fixed. The Python docs load most of their rules with `@import url("basic.css")`; their navigation bar was a bulleted list.
+- ~~**`@supports` and `@layer` blocks are skipped.**~~ Fixed: lexbor skips them like `@media`, so they are unwrapped beforehand (`@supports` when tobrod reads the property it tests). All of GitHub's Primer components are in `@layer` (the page went from unstyled lists to its real layout, 10 % → 6 % of the pixels differ), Wikipedia keeps a fifth of its CSS in `@supports` (13–14 % → 9 %). This also uncovered trial layouts growing exponentially with nested flex and grid containers (GitHub never finished loading); they are cached now.
 
 ### Done since the last measurement
 
