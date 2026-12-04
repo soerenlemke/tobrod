@@ -333,6 +333,8 @@ measure_flex_item :: proc(b: ^Builder, item: ^Flex_Item, container_width: f32, c
 // The items of a flex or grid container; loose text becomes an anonymous
 // item. An element with display: contents has no box of its own: its
 // children are items in its place (MDN wraps its page parts in one).
+// The items are sorted by order, keeping document order among equal ones
+// (the Python docs put their sidebar, which comes last, first).
 @(private)
 collect_flex_items :: proc(node: ^dom.Node) -> [dynamic]Flex_Item {
 	items := make([dynamic]Flex_Item, context.temp_allocator)
@@ -366,5 +368,8 @@ collect_flex_items :: proc(node: ^dom.Node) -> [dynamic]Flex_Item {
 	}
 	collect(node, node, &items, &loose)
 	flush(node, &items, &loose)
+	slice.stable_sort_by(items[:], proc(a, b: Flex_Item) -> bool {
+		return a.node.style.flex.order < b.node.style.flex.order
+	})
 	return items
 }

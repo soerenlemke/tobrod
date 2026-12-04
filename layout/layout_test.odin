@@ -1388,6 +1388,17 @@ test_grid_display_contents :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_grid_order :: proc(t: ^testing.T) {
+	// auto placement goes in order-modified document order
+	l, doc := grid_runs(t, `<body style="margin: 0"><div style="display: grid; grid-template-columns: 100px 100px">` +
+		`<div>a</div><div style="order: -1">b</div></div></body>`)
+	defer dom.destroy(doc)
+	defer destroy(l)
+	testing.expect_value(t, run_at(l, "b"), [2]f32{0, 2})
+	testing.expect_value(t, run_at(l, "a"), [2]f32{100, 2})
+}
+
+@(test)
 test_box_shadow_box :: proc(t: ^testing.T) {
 	// a box is made for a shadow alone; em and currentcolor are resolved
 	doc, err := dom.parse(`<body style="margin: 0"><div style="height: 10px; color: #00f; font-size: 10px; box-shadow: 1em 2px 3px, inset 0 0 0 1px red"></div></body>`)

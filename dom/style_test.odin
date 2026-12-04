@@ -393,7 +393,31 @@ test_flex_properties :: proc(t: ^testing.T) {
 	testing.expect(t, b.style.flex.grow == 2 && b.style.flex.shrink == 0 && b.style.flex.basis == px(100), "flex: 2 0 100px")
 	testing.expect_value(t, b.style.flex.align_self, Align_Self.End)
 	testing.expect(t, c.style.flex.grow == 0 && c.style.flex.shrink == 0, "flex: none")
+	testing.expect_value(t, a.style.flex.order, 0)
 	testing.expect_value(t, c.style.float, Float.None) // floats don't apply to flex items
+}
+
+@(test)
+test_flex_order :: proc(t: ^testing.T) {
+	doc, err := parse(`<style>.x { order: 2 }</style><p class="x" style="order: -1">a</p><p class="x">b</p><p style="order: 1.5">c</p>`)
+	if e, ok := err.?; ok {
+		testing.fail_now(t, e.message)
+	}
+	defer destroy(doc)
+	body := find_element(doc.root, "body")
+	orders := make([dynamic]int, context.temp_allocator)
+	for child in body.children {
+		if child.kind == .Element {
+			append(&orders, child.style.flex.order)
+		}
+	}
+	// style="" wins over the class; order takes integers only
+	testing.expect_value(t, len(orders), 3)
+	if len(orders) == 3 {
+		testing.expect_value(t, orders[0], -1)
+		testing.expect_value(t, orders[1], 2)
+		testing.expect_value(t, orders[2], 0)
+	}
 }
 
 @(test)
