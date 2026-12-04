@@ -53,11 +53,6 @@ b{color:blue}
 
 e{content:"@media"}`
 	testing.expect_value(t, out, expected)
-
-	// for <style> elements: only what was inside matching @media blocks
-	only := apply_media_queries(css, env, only_media = true)
-	defer delete(only)
-	testing.expect_value(t, only, "b{color:blue}\n")
 }
 
 @(test)

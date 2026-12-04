@@ -83,7 +83,8 @@ report_element :: proc(r: ^Css_Report, element: ^lxb.Dom_Element, declared: ^Dec
 		}
 		// the winning typed value, or the raw text lexbor couldn't parse (calc(), var())
 		value, ok := lxb.element_style(element, property, context.temp_allocator)
-		if raw, has_raw := declared.raw_values[property]; has_raw && (!ok || raw.spec >= declared.plain_spec[property]) {
+		plain, has_plain := declared.plain_rank[property]
+		if raw, has_raw := declared.raw_values[property]; has_raw && (!ok || !has_plain || !outranks(plain, raw.rank)) {
 			value, ok = raw.value, true
 		}
 		if !ok {
@@ -107,11 +108,11 @@ report_element :: proc(r: ^Css_Report, element: ^lxb.Dom_Element, declared: ^Dec
 			report_count(r, &r.values, strings.concatenate({"calc() in ", property}, context.temp_allocator))
 		}
 	}
-	for property in declared.plain_spec {
+	for property in declared.plain_rank {
 		check(r, element, declared, props, property)
 	}
 	for property in declared.raw_values {
-		if !(property in declared.plain_spec) {
+		if !(property in declared.plain_rank) {
 			check(r, element, declared, props, property)
 		}
 	}

@@ -8,24 +8,43 @@ import "core:strings"
 // (selector matching, specificity, !important, source order). For every element
 // we can then ask for the declaration that won.
 
-// Start of lxb_css_rule_t (css/rule.h). Only mirrored so that the offset of the
-// fields after it in Css_Rule_Declaration is right.
+// lxb_css_rule_t (css/rule.h), the start of every rule. parent leads from a
+// declaration up to the root rule of its stylesheet (declaration_root).
 Css_Rule :: struct {
 	type:      u32, // lxb_css_rule_type_t, a C enum
 	next:      rawptr,
 	prev:      rawptr,
-	parent:    rawptr,
+	parent:    ^Css_Rule,
 	memory:    rawptr,
 	ref_count: uint,
 }
 
-// Start of lxb_css_rule_declaration_t (css/rule.h). We only read type and value,
-// so the fields after them are left out. Has to match lexbor's layout:
+// lxb_css_rule_declaration_t (css/rule.h). Has to match lexbor's layout:
 // check css/rule.h when updating the lexbor submodule.
 Css_Rule_Declaration :: struct {
-	rule:  Css_Rule,
-	type:  uintptr, // lxb_css_property_type_t, e.g. the id of "color"
-	value: rawptr,  // union u: points to the typed property struct
+	rule:      Css_Rule,
+	type:      uintptr, // lxb_css_property_type_t, e.g. the id of "color"
+	value:     rawptr,  // union u: points to the typed property struct
+	offset:    Css_Declaration_Offset,
+	important: bool,
+}
+
+// lxb_css_rule_declaration_offset_t: where the declaration is in the CSS text
+// of its stylesheet (or style="" attribute). Gives the source order.
+Css_Declaration_Offset :: struct {
+	name_begin, name_end:           uint,
+	value_begin, value_end:         uint,
+	important_begin, important_end: uint,
+}
+
+// The outermost rule above a declaration: the root of its stylesheet (see
+// Css_Stylesheet.root), or of the declaration list of a style="" attribute.
+declaration_root :: proc(declaration: ^Css_Rule_Declaration) -> ^Css_Rule {
+	rule := &declaration.rule
+	for rule.parent != nil {
+		rule = rule.parent
+	}
+	return rule
 }
 
 // lexbor_serialize_cb_f (core/base.h)
@@ -76,9 +95,15 @@ write_to_builder :: proc "c" (data: [^]u8, len: uint, ctx: rawptr) -> Status {
 // text ourselves and attach the result to the document; from then on its
 // rules take part in the cascade like those of <style> elements.
 
-// Opaque (C: lxb_css_parser_t, lxb_css_stylesheet_t)
+// Opaque (C: lxb_css_parser_t)
 Css_Parser :: struct {}
-Css_Stylesheet :: struct {}
+
+// lxb_css_stylesheet_t (css/stylesheet.h)
+Css_Stylesheet :: struct {
+	root:    ^Css_Rule, // a rule list
+	memory:  rawptr,
+	element: rawptr,    // the <style> element it came from, if any
+}
 
 @(default_calling_convention = "c")
 foreign lib {
