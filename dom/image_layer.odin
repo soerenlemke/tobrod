@@ -35,7 +35,7 @@ apply_image_layer_declaration :: proc(style: ^Style, property: string, value: st
 	}
 	part := name[strings.index_byte(name, '-') + 1:] if strings.contains(name, "-") else ""
 	layer := first_layer(value)
-	words := strings.fields(strings.to_lower(layer, context.temp_allocator), context.temp_allocator)
+	words := split_outside_parens(strings.to_lower(layer, context.temp_allocator), context.temp_allocator)
 	switch part {
 	case "":
 		apply_layer_shorthand(target, layer)
@@ -136,7 +136,8 @@ css_url :: proc(value: string) -> (url: string, ok: bool) {
 // contain, cover, or one or two lengths (the second auto by default).
 @(private)
 parse_layer_size :: proc(layer: ^Image_Layer, value: string) {
-	words := strings.fields(strings.to_lower(value, context.temp_allocator), context.temp_allocator)
+	// outside of brackets: calc(1rem - 4px) is one word
+	words := split_outside_parens(strings.to_lower(value, context.temp_allocator), context.temp_allocator)
 	switch {
 	case len(words) == 1 && words[0] == "contain":
 		layer.size = .Contain
@@ -147,7 +148,7 @@ parse_layer_size :: proc(layer: ^Image_Layer, value: string) {
 	case len(words) == 1 || len(words) == 2:
 		width, ok := parse_length(words[0], true)
 		if !ok {
-			return // like max(...): we keep the image's own size
+			return // invalid: we keep the image's own size
 		}
 		height := AUTO
 		if len(words) == 2 {
@@ -213,9 +214,10 @@ edge_offsets :: proc(words: []string) -> (position: [2]Length, ok: bool) {
 				edge = offset
 			} else {
 				// from the right/bottom: 100% - offset
-				edge = Length{unit = .Calc}
-				edge.calc[.Percent] = 100
-				edge.calc[offset.unit] -= offset.value
+				terms: [Length_Unit]f32
+				terms[.Percent] = 100
+				terms[offset.unit] -= offset.value
+				edge = length_from_terms(terms)
 			}
 		}
 		position[axis] = edge

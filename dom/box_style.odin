@@ -11,10 +11,10 @@ import "core:strings"
 Length :: struct {
 	unit:  Length_Unit,
 	value: f32,
-	calc:  [Length_Unit]f32, // only for .Calc: the length is the sum of these (calc.odin)
+	expr:  ^Calc_Expr, // only for .Calc (calc.odin), in the arena of the document
 }
 
-Length_Unit :: enum {
+Length_Unit :: enum u8 {
 	Px,
 	Em,
 	Percent,
@@ -191,7 +191,7 @@ parse_length :: proc(value: string, allow_auto: bool) -> (length: Length, ok: bo
 	if value == "auto" {
 		return AUTO, allow_auto
 	}
-	if strings.has_prefix(value, "calc(") {
+	if is_math_function(value) {
 		return parse_calc(value)
 	}
 	number, unit := split_number(value)
@@ -302,13 +302,9 @@ resolve_length :: proc(length: Length, font_size, containing_width: f32, viewpor
 	case .Auto:
 		return 0
 	case .Calc:
-		sum: f32 = 0
-		for value, unit in length.calc {
-			if value != 0 {
-				sum += resolve_length({unit = unit, value = value}, font_size, containing_width, viewport)
-			}
+		if length.expr != nil {
+			return resolve_expr(length.expr^, font_size, containing_width, viewport)
 		}
-		return sum
 	}
 	return 0
 }

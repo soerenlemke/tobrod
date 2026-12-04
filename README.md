@@ -20,7 +20,7 @@ It is a toy: it renders many real pages surprisingly well (try a Wikipedia artic
 - **Navigation**: address bar, clickable links, back / forward / reload with a session history (also Alt+←/→, F5, Ctrl+R, Escape to stop)
 - **Tabs**: each with its own history and loader, loading in the background; Ctrl+T / Ctrl+W, Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+1–9, middle click or Ctrl+click on a link opens it in a new tab, middle click on a tab closes it
 - **HTML**: parsed by lexbor into tobrod's own DOM tree; presentational attributes (`bgcolor`, `align`, `valign`, `cellpadding`, `<center>`, `<font>`, ...), `<details>`/`<summary>`, `<sup>`/`<sub>`; plain text documents are shown like in Chrome
-- **CSS**: `<style>`, `style=""` and external stylesheets, `@media` queries, `@supports` and `@layer` blocks, custom properties (`var()`), `calc()` in lengths, inheritance and the user agent defaults
+- **CSS**: `<style>`, `style=""` and external stylesheets, `@media` queries, `@supports` and `@layer` blocks, custom properties (`var()`), `calc()`, `min()`, `max()` and `clamp()` in lengths, inheritance and the user agent defaults
 - **Layout**: block and inline layout with margin collapsing, the box model (margin, padding, borders, width / min-width / max-width, height / min-height / max-height, `box-sizing`, `margin: auto`), `overflow: hidden`, `position: relative`, `absolute` and `fixed`, backgrounds (also of inline elements like `code` or `mark`, one box per line), `text-align`, lists, images, tables, floats, flexbox and inline blocks (`inline-block`, `inline-flex`)
 - **Rendering**: text in [Inter](https://github.com/rsms/inter) (regular, bold, italic) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) with sizes, colors, `line-height` and `text-decoration`, boxes, borders, rounded corners (`border-radius`), images (PNG, JPG, GIF, BMP, QOI, and SVG with an own small renderer, also inline `<svg>`)
 
@@ -169,7 +169,7 @@ Stage 4 — HTML & CSS
 - [x] `@media` queries
 - [x] `@supports` and `@layer` blocks
 - [x] CSS custom properties (`var()`)
-- [x] `calc()` in lengths (`+ - * /`, mixed units like `calc(100% - 2em)`)
+- [x] `calc()` in lengths (`+ - * /`, mixed units like `calc(100% - 2em)`), `min()`, `max()`, `clamp()`
 - [x] Computed styles: display, colors, fonts, box model, visibility, list-style, position, float, flex
 - [x] Layout: blocks, inline text, margin collapsing, box model (incl. heights), backgrounds, borders, `text-align`, lists
 - [x] `overflow: hidden` (clip rectangles in the display list)

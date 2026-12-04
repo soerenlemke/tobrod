@@ -104,7 +104,7 @@ report_element :: proc(r: ^Css_Report, element: ^lxb.Dom_Element, declared: ^Dec
 			report_count(r, &r.values, strings.concatenate({"display: ", outer}, context.temp_allocator))
 		case property == "position" && value == "sticky":
 			report_count(r, &r.values, "position: sticky")
-		case strings.contains(value, "calc(") && !calc_supported(property, value, props):
+		case contains_math_function(value) && !calc_supported(property, value, props):
 			report_count(r, &r.values, strings.concatenate({"calc() in ", property}, context.temp_allocator))
 		}
 	}
@@ -118,8 +118,8 @@ report_element :: proc(r: ^Css_Report, element: ^lxb.Dom_Element, declared: ^Dec
 	}
 }
 
-// calc() works in the lengths of the box model (they go through
-// parse_length), if we can evaluate every calc() in the value.
+// calc(), min(), max() and clamp() work in the lengths of the box model (they
+// go through parse_length), if we can evaluate every one in the value.
 @(private)
 calc_supported :: proc(property, value: string, props: ^Custom_Props) -> bool {
 	length_property :=
@@ -130,7 +130,8 @@ calc_supported :: proc(property, value: string, props: ^Custom_Props) -> bool {
 		strings.has_suffix(property, "height") ||
 		strings.has_suffix(property, "gap")
 	switch property {
-	case "top", "right", "bottom", "left", "inset", "flex-basis":
+	case "top", "right", "bottom", "left", "inset", "flex-basis",
+	     "background-size", "background-position", "mask-size", "mask-position", "-webkit-mask-size", "-webkit-mask-position":
 		length_property = true
 	}
 	if !length_property {
@@ -143,8 +144,8 @@ calc_supported :: proc(property, value: string, props: ^Custom_Props) -> bool {
 		value = strings.to_lower(substituted, context.temp_allocator)
 	}
 	for part in split_outside_parens(value, context.temp_allocator) {
-		if strings.contains(part, "calc(") {
-			if _, ok := parse_calc(part); !ok {
+		if contains_math_function(part) {
+			if _, ok := parse_calc(part, context.temp_allocator); !ok {
 				return false
 			}
 		}

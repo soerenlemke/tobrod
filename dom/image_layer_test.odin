@@ -65,8 +65,8 @@ test_background_image :: proc(t: ^testing.T) {
 	testing.expect_value(t, b.no_repeat, [2]bool{false, true})
 	testing.expect_value(t, b.position.y, Length{unit = .Percent, value = 0})
 	testing.expect_value(t, b.position.x.unit, Length_Unit.Calc)
-	testing.expect_value(t, b.position.x.calc[.Percent], 100)
-	testing.expect_value(t, b.position.x.calc[.Px], -4)
+	// right 4px: 100% - 4px of the free space (200px here)
+	testing.expect_value(t, resolve_length(b.position.x, 16, 200, {}), 196)
 
 	testing.expect_value(t, find_element(doc.root, "h3").style.background_image.image, "")
 }
@@ -80,4 +80,21 @@ test_absolute_urls :: proc(t: ^testing.T) {
 	css := `a{background:url(img/a.png)} b{background:url( "b.png" )} c{mask:url(data:image/svg+xml,x)} d{background:url(https://x/y.png)} e{background:url(/root.png)}`
 	got := absolute_urls(css, "S", resolve)
 	testing.expect_value(t, got, `a{background:url("S|img/a.png")} b{background:url("S|b.png" )} c{mask:url(data:image/svg+xml,x)} d{background:url(https://x/y.png)} e{background:url("S|/root.png")}`)
+}
+
+@(test)
+test_layer_size_with_math :: proc(t: ^testing.T) {
+	// Wikipedia's icons: a calc() with spaces inside is one word
+	doc, err := parse(`<style>:root { --font-size-medium: 1rem }
+		span { mask-size: calc(max(calc(var(--font-size-medium, 1rem) - 4px), 10px)); background-size: min(50%, 2em) auto; background-position: calc(100% - 1em) 0 }</style><span>a</span>`)
+	if e, ok := err.?; ok {
+		testing.fail_now(t, e.message)
+	}
+	defer destroy(doc)
+	style := find_element(doc.root, "span").style
+	testing.expect_value(t, style.mask.size, Layer_Size.Explicit)
+	testing.expect_value(t, style.mask.width, px(12))
+	testing.expect_value(t, style.background_image.size, Layer_Size.Explicit)
+	testing.expect_value(t, resolve_length(style.background_image.width, 16, 100, {}), 32)
+	testing.expect_value(t, resolve_length(style.background_image.position.x, 16, 100, {}), 84)
 }
