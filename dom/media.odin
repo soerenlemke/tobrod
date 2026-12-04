@@ -26,16 +26,14 @@ Media_Env :: struct {
 DEFAULT_MEDIA :: Media_Env{1024, 768}
 
 // Returns the CSS with matching @media blocks unwrapped and the others removed.
-// With only_media, everything outside of @media blocks is dropped: for <style>
-// elements, whose other rules lexbor has already applied.
-apply_media_queries :: proc(css: string, env: Media_Env, only_media := false, allocator := context.allocator) -> string {
+apply_media_queries :: proc(css: string, env: Media_Env, allocator := context.allocator) -> string {
 	b := strings.builder_make(allocator)
-	write_media_unwrapped(&b, css, env, only_media)
+	write_media_unwrapped(&b, css, env)
 	return strings.to_string(b)
 }
 
 @(private)
-write_media_unwrapped :: proc(b: ^strings.Builder, css: string, env: Media_Env, only_media: bool) {
+write_media_unwrapped :: proc(b: ^strings.Builder, css: string, env: Media_Env) {
 	i := 0
 	plain_start := 0
 	depth := 0
@@ -53,9 +51,7 @@ write_media_unwrapped :: proc(b: ^strings.Builder, css: string, env: Media_Env, 
 			depth = max(depth - 1, 0)
 		case depth == 0 && (has_prefix_fold(css[i:], "@media") || has_prefix_fold(css[i:], "@supports") || is_layer_block(css, i)):
 			// flush the plain CSS before the block
-			if !only_media {
-				strings.write_string(b, css[plain_start:i])
-			}
+			strings.write_string(b, css[plain_start:i])
 			open := find_outside(css, i, '{')
 			if open < 0 {
 				return // broken CSS: drop the rest
@@ -71,9 +67,8 @@ write_media_unwrapped :: proc(b: ^strings.Builder, css: string, env: Media_Env, 
 				matches = true // @layer name { ... }
 			}
 			if matches {
-				// nested @media inside are evaluated too; the inner CSS is
-				// written completely (it is the content we want)
-				write_media_unwrapped(b, css[open + 1:close], env, false)
+				// nested @media inside are evaluated too
+				write_media_unwrapped(b, css[open + 1:close], env)
 				strings.write_byte(b, '\n')
 			}
 			i = close + 1
@@ -82,9 +77,7 @@ write_media_unwrapped :: proc(b: ^strings.Builder, css: string, env: Media_Env, 
 		}
 		i += 1
 	}
-	if !only_media {
-		strings.write_string(b, css[plain_start:])
-	}
+	strings.write_string(b, css[plain_start:])
 }
 
 // "screen and (min-width: 640px), print": true if any of the queries matches.

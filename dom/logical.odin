@@ -139,23 +139,23 @@ apply_logical :: proc(style: ^Style, property, value: string, parent: Style) {
 }
 
 // Whether a physical property this logical one sets (or a shorthand of it)
-// was declared with a higher specificity: then that one wins.
+// was declared more specific or later: then that one wins.
 @(private)
 loses_to_physical :: proc(d: ^Declared, property: string) -> bool {
-	own := declared_spec(d, property) or_return
+	own := declared_rank(d, property) or_return
 	m := logical_mapping(property) or_return
 	for physical in m.physical {
 		if physical == "" {
 			continue
 		}
-		if spec, ok := declared_spec(d, physical); ok && spec > own {
+		if rank, ok := declared_rank(d, physical); ok && outranks(rank, own) {
 			return true
 		}
 		for shorthand in shorthands_of(physical) {
 			if shorthand == "" {
 				break
 			}
-			if spec, ok := declared_spec(d, shorthand); ok && spec > own {
+			if rank, ok := declared_rank(d, shorthand); ok && outranks(rank, own) {
 				return true
 			}
 		}

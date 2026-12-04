@@ -25,53 +25,88 @@ Custom_Props :: map[string]string
 // What the walk found on one element.
 @(private)
 Declared :: struct {
-	customs:    map[string]Spec_Value, // --name -> raw value
-	raw_values: map[string]Spec_Value, // property -> raw value lexbor couldn't parse (often with var())
-	plain_spec: map[string]u32,        // property -> highest specificity of normal declarations
+	customs:    map[string]Ranked_Value, // --name -> raw value
+	raw_values: map[string]Ranked_Value, // property -> raw value lexbor couldn't parse (often with var())
+	plain_rank: map[string]Rank,         // property -> rank of the winning normal declaration
 }
 
 @(private)
-Spec_Value :: struct {
+Ranked_Value :: struct {
 	value: string,
+	rank:  Rank,
+}
+
+// Where a declaration stands in the cascade: specificity (lexbor's, with
+// !important and style="" in the high bits), then source order. Between
+// properties lexbor doesn't compare (margin against margin-left, color
+// against a color with var()), we decide with it.
+@(private)
+Rank :: struct {
 	spec:  u32,
+	order: u64, // stylesheet << 32 | offset in it, see declaration_order
+}
+
+// a wins over b: more specific, or as specific and later
+@(private)
+outranks :: proc(a, b: Rank) -> bool {
+	return a.spec > b.spec || (a.spec == b.spec && a.order > b.order)
+}
+
+// The stylesheets in cascade order: the root rule of each (Css_Stylesheet.root)
+// -> its place. Built by parse, which attaches all of them itself.
+Sheet_Order :: map[rawptr]u32
+
+// The source order of a declaration: its stylesheet, then its place in it.
+// A declaration from no known stylesheet (style="") comes after all of them.
+@(private)
+declaration_order :: proc(declaration: ^lxb.Css_Rule_Declaration, sheets: ^Sheet_Order) -> u64 {
+	sheet := u32(max(u32))
+	if sheets != nil {
+		sheet = sheets[lxb.declaration_root(declaration)] or_else sheet
+	}
+	return u64(sheet) << 32 | u64(min(declaration.offset.name_begin, uint(max(u32))))
 }
 
 // Collects the declarations of an element. Everything lives in the temp allocator.
 @(private)
-walk_declarations :: proc(element: ^lxb.Dom_Element) -> Declared {
+walk_declarations :: proc(element: ^lxb.Dom_Element, sheets: ^Sheet_Order) -> Declared {
 	d := Declared {
-		customs    = make(map[string]Spec_Value, allocator = context.temp_allocator),
-		raw_values = make(map[string]Spec_Value, allocator = context.temp_allocator),
-		plain_spec = make(map[string]u32, allocator = context.temp_allocator),
+		customs    = make(map[string]Ranked_Value, allocator = context.temp_allocator),
+		raw_values = make(map[string]Ranked_Value, allocator = context.temp_allocator),
+		plain_rank = make(map[string]Rank, allocator = context.temp_allocator),
 	}
 	Walk_Ctx :: struct {
 		ctx:      runtime.Context,
 		declared: ^Declared,
+		sheets:   ^Sheet_Order,
 	}
-	walk_ctx := Walk_Ctx{context, &d}
+	walk_ctx := Walk_Ctx{context, &d, sheets}
 
 	callback :: proc "c" (element: ^lxb.Dom_Element, declaration: ^lxb.Css_Rule_Declaration, ctx: rawptr, spec: u32, is_weak: bool) -> lxb.Status {
 		walk_ctx := cast(^Walk_Ctx)ctx
 		context = walk_ctx.ctx
 		d := walk_ctx.declared
+		rank := Rank{spec, declaration_order(declaration, walk_ctx.sheets)}
 
 		name_b := strings.builder_make(context.temp_allocator)
 		lxb.lxb_css_property_serialize_name(declaration.value, declaration.type, write_builder, &name_b)
 		name := strings.to_string(name_b)
 
 		if strings.has_prefix(name, "--") {
-			if old, ok := d.customs[name]; !ok || spec >= old.spec {
-				d.customs[name] = {serialize_value(declaration), spec}
+			if old, ok := d.customs[name]; !ok || outranks(rank, old.rank) {
+				d.customs[name] = {serialize_value(declaration), rank}
 			}
 			return lxb.STATUS_OK
 		}
 		if declaration.type == UNDEF_PROPERTY {
-			if old, ok := d.raw_values[name]; !ok || spec >= old.spec {
-				d.raw_values[name] = {serialize_value(declaration), spec}
+			if old, ok := d.raw_values[name]; !ok || outranks(rank, old.rank) {
+				d.raw_values[name] = {serialize_value(declaration), rank}
 			}
 			return lxb.STATUS_OK
 		}
-		d.plain_spec[name] = max(d.plain_spec[name], spec)
+		if old, ok := d.plain_rank[name]; !ok || outranks(rank, old) {
+			d.plain_rank[name] = rank
+		}
 		return lxb.STATUS_OK
 	}
 
@@ -135,8 +170,8 @@ element_custom_props :: proc(inherited: ^Custom_Props, declared: ^Declared) -> ^
 winning_raw_declarations :: proc(declared: ^Declared, props: ^Custom_Props) -> map[string]string {
 	result := make(map[string]string, allocator = context.temp_allocator)
 	for name, sv in declared.raw_values {
-		if sv.spec < declared.plain_spec[name] {
-			continue // a normal declaration with higher specificity wins
+		if plain, ok := declared.plain_rank[name]; ok && outranks(plain, sv.rank) {
+			continue // a normal declaration that is more specific or later wins
 		}
 		if !contains_var(sv.value) {
 			result[name] = lower_outside_urls(strings.trim_space(sv.value))
@@ -262,15 +297,15 @@ index_outside_parens :: proc(s: string, c: u8) -> int {
 	return -1
 }
 
-// The specificity of the winning declaration of a property on the element
-// (0 if none). lexbor gives us only the winning value, the walk the rest.
+// The rank of the winning declaration of a property on the element (ok =
+// false if none). lexbor gives us only the winning value, the walk the rest.
 @(private)
-declared_spec :: proc(d: ^Declared, property: string) -> (spec: u32, ok: bool) {
-	if s, found := d.plain_spec[property]; found {
-		spec, ok = s, true
+declared_rank :: proc(d: ^Declared, property: string) -> (rank: Rank, ok: bool) {
+	if r, found := d.plain_rank[property]; found {
+		rank, ok = r, true
 	}
-	if raw, found := d.raw_values[property]; found {
-		spec, ok = max(spec, raw.spec), true
+	if raw, found := d.raw_values[property]; found && (!ok || outranks(raw.rank, rank)) {
+		rank, ok = raw.rank, true
 	}
 	return
 }
@@ -330,17 +365,18 @@ shorthands_of :: proc(property: string) -> [5]string {
 	return {}
 }
 
-// Whether a shorthand with a higher specificity than this longhand was
-// declared on the element; it was applied before, so the longhand must not
+// Whether a shorthand that wins over this longhand (more specific, or as
+// specific and later: `margin-left: -100%` then `margin: 0`) was declared
+// on the element; it was applied before, so the longhand must not
 // overwrite it.
 @(private)
 loses_to_shorthand :: proc(d: ^Declared, property: string) -> bool {
-	own := declared_spec(d, property) or_return
+	own := declared_rank(d, property) or_return
 	for shorthand in shorthands_of(property) {
 		if shorthand == "" {
 			break
 		}
-		if spec, ok := declared_spec(d, shorthand); ok && spec > own {
+		if rank, ok := declared_rank(d, shorthand); ok && outranks(rank, own) {
 			return true
 		}
 	}

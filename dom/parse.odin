@@ -52,27 +52,24 @@ parse :: proc(html: string, stylesheets: Stylesheet_Loader = {}, media := DEFAUL
 	sheets := Sheets{lxb_doc = lxb_doc, loader = stylesheets, media = media}
 	defer sheets_destroy(&sheets) // runs before the document is destroyed
 
-	// <style> elements: lexbor applied them while parsing, but without their
-	// @media, @supports and @layer blocks and @imports. Add the imported
-	// stylesheets (they end up after the element's own rules, not before) and
-	// the matching blocks.
-	style_texts := make([dynamic]string, context.temp_allocator)
-	find_style_elements(lxb_doc, lxb.document_node(lxb_doc), media, &style_texts)
-	for text in style_texts {
-		imports, rest := split_imports(text)
-		for imp in imports {
-			if media_query_list_matches(imp.media, media) {
-				sheets_load(&sheets, imp.href, "", 1)
-			}
+	// <link rel="stylesheet"> and <style>, all attached by us in document
+	// order. lexbor applies <style> elements itself while parsing, but
+	// without their @media, @supports, @layer blocks and @imports, and before
+	// any <link>; so they are taken out again and added like a file. Then
+	// the order of the stylesheets is known (Sheet_Order), which decides
+	// between declarations of equal specificity.
+	sources := make([dynamic]Sheet_Source, context.temp_allocator)
+	find_stylesheets(lxb_doc, lxb.document_node(lxb_doc), media, false, &sources)
+	for source in sources {
+		if source.is_style {
+			sheets_add_style(&sheets, source.text)
+		} else {
+			sheets_load(&sheets, source.href, "", 0)
 		}
-		sheets_add(&sheets, apply_media_queries(rest, media, only_media = true, allocator = context.temp_allocator))
 	}
-
-	// external stylesheets, in document order
-	hrefs := make([dynamic]string, context.temp_allocator)
-	find_stylesheet_links(lxb.document_node(lxb_doc), media, &hrefs)
-	for href in hrefs {
-		sheets_load(&sheets, href, "", 0)
+	order := make(Sheet_Order, allocator = context.temp_allocator)
+	for sheet, i in sheets.list {
+		order[sheet.root] = u32(i)
 	}
 
 	doc = new(Document)
@@ -87,7 +84,7 @@ parse :: proc(html: string, stylesheets: Stylesheet_Loader = {}, media := DEFAUL
 	doc.root.children.allocator = allocator
 	doc.root.style = ROOT_STYLE
 	root_props := make(Custom_Props, allocator = context.temp_allocator)
-	copy_children(lxb_doc, lxb.document_node(lxb_doc), doc.root, &root_props, allocator, report)
+	copy_children(lxb_doc, lxb.document_node(lxb_doc), doc.root, &root_props, &order, allocator, report)
 	return doc, nil
 }
 
@@ -95,7 +92,7 @@ parse :: proc(html: string, stylesheets: Stylesheet_Loader = {}, media := DEFAUL
 // could exhaust the stack.
 @(private)
 // props: the custom properties (CSS variables) inherited from the parent.
-copy_children :: proc(lxb_doc: ^lxb.Html_Document, from: ^lxb.Dom_Node, to: ^Node, props: ^Custom_Props, allocator: mem.Allocator, report: ^Css_Report) {
+copy_children :: proc(lxb_doc: ^lxb.Html_Document, from: ^lxb.Dom_Node, to: ^Node, props: ^Custom_Props, sheets: ^Sheet_Order, allocator: mem.Allocator, report: ^Css_Report) {
 	for child := lxb.lxb_dom_node_first_child_noi(from); child != nil; child = lxb.lxb_dom_node_next_noi(child) {
 		node: ^Node
 		#partial switch lxb.lxb_dom_node_type_noi(child) {
@@ -105,12 +102,12 @@ copy_children :: proc(lxb_doc: ^lxb.Html_Document, from: ^lxb.Dom_Node, to: ^Nod
 			node.tag = strings.clone(lxb.element_name(element), allocator)
 			node.attributes = copy_attributes(element, allocator)
 			own_props: ^Custom_Props
-			node.style, own_props = compute_style(node, element, to.style, props, report)
+			node.style, own_props = compute_style(node, element, to.style, props, sheets, report)
 			// were in the temp allocator
 			node.style.mask.image = strings.clone(node.style.mask.image, allocator)
 			node.style.background_image.image = strings.clone(node.style.background_image.image, allocator)
 			clone_grid(&node.style.grid, allocator)
-			copy_children(lxb_doc, child, node, own_props, allocator, report)
+			copy_children(lxb_doc, child, node, own_props, sheets, allocator, report)
 			if report != nil {
 				report_node(report, node) // after its children: an <svg> looks at its parts
 			}
@@ -159,14 +156,14 @@ copy_attributes :: proc(element: ^lxb.Dom_Element, allocator: mem.Allocator) -> 
 // Inherited values and tag defaults, overridden by whatever the CSS cascade
 // decided. Parents are computed before their children, so parent is final.
 @(private)
-compute_style :: proc(node: ^Node, element: ^lxb.Dom_Element, parent: Style, inherited_props: ^Custom_Props, report: ^Css_Report = nil) -> (style: Style, props: ^Custom_Props) {
+compute_style :: proc(node: ^Node, element: ^lxb.Dom_Element, parent: Style, inherited_props: ^Custom_Props, sheets: ^Sheet_Order, report: ^Css_Report = nil) -> (style: Style, props: ^Custom_Props) {
 	_, hidden := attribute(node, "hidden")
 	style = default_style(node.tag, hidden, parent)
 	form_control_style(node, &style)
 	apply_html_hints(node, &style, parent) // before the CSS, which wins over them
 
 	// custom properties and declarations with var(), see custom_props.odin
-	declared := walk_declarations(element)
+	declared := walk_declarations(element, sheets)
 	props = element_custom_props(inherited_props, &declared)
 	if report != nil {
 		report_element(report, element, &declared, props)
@@ -225,22 +222,6 @@ compute_style :: proc(node: ^Node, element: ^lxb.Dom_Element, parent: Style, inh
 	return
 }
 
-// Collects the hrefs of <link rel="stylesheet"> in document order. Print-only
-// stylesheets are skipped. (Other media queries are not evaluated yet.)
-@(private)
-find_stylesheet_links :: proc(node: ^lxb.Dom_Node, env: Media_Env, hrefs: ^[dynamic]string) {
-	for child := lxb.lxb_dom_node_first_child_noi(node); child != nil; child = lxb.lxb_dom_node_next_noi(child) {
-		if element := lxb.element_from_node(child); element != nil {
-			if lxb.element_name(element) == "link" && is_stylesheet_link(element, env) {
-				if href, ok := lxb.element_attribute(element, "href"); ok && href != "" {
-					append(hrefs, href)
-				}
-			}
-			find_stylesheet_links(child, env, hrefs)
-		}
-	}
-}
-
 @(private)
 is_stylesheet_link :: proc(element: ^lxb.Dom_Element, env: Media_Env) -> bool {
 	rel := lxb.element_attribute(element, "rel") or_return
@@ -264,33 +245,62 @@ is_stylesheet_link :: proc(element: ^lxb.Dom_Element, env: Media_Env) -> bool {
 	return !has_media || media_query_list_matches(media, env)
 }
 
-// Collects the text of <style> elements that contain @media, @supports,
-// @layer or @import (the others are fully handled by lexbor already). lexbor ignores the media attribute of
-// <style>, so elements whose media doesn't match are taken out of the cascade.
+// A stylesheet of the page: a <link rel="stylesheet"> (href) or a <style>
+// element (its text).
 @(private)
-find_style_elements :: proc(lxb_doc: ^lxb.Html_Document, node: ^lxb.Dom_Node, env: Media_Env, texts: ^[dynamic]string) {
+Sheet_Source :: struct {
+	href:     string,
+	text:     string,
+	is_style: bool,
+}
+
+// Collects the stylesheets of the page in document order. Links with a media
+// attribute that doesn't match are skipped, <style> elements are taken out of
+// lexbor's cascade (parse adds them again, see there).
+@(private)
+find_stylesheets :: proc(lxb_doc: ^lxb.Html_Document, node: ^lxb.Dom_Node, env: Media_Env, in_foreign: bool, sources: ^[dynamic]Sheet_Source) {
 	for child := lxb.lxb_dom_node_first_child_noi(node); child != nil; child = lxb.lxb_dom_node_next_noi(child) {
-		if element := lxb.element_from_node(child); element != nil {
-			if lxb.element_name(element) == "style" {
-				// <style media="print">: lexbor applied it anyway, take it out again
-				if media, ok := lxb.element_attribute(element, "media"); ok && !media_query_list_matches(media, env) {
-					lxb.lxb_html_style_element_remove(element)
-					continue
+		element := lxb.element_from_node(child)
+		if element == nil {
+			continue
+		}
+		name := lxb.element_name(element)
+		switch {
+		case name == "link" && !in_foreign:
+			if is_stylesheet_link(element, env) {
+				if href, ok := lxb.element_attribute(element, "href"); ok && href != "" {
+					append(sources, Sheet_Source{href = href})
 				}
-				text := lxb.node_text_content(lxb_doc, child, context.temp_allocator)
-				lower := strings.to_lower(text, context.temp_allocator)
-				if strings.contains(lower, "@media") || strings.contains(lower, "@import") || strings.contains(lower, "@supports") || strings.contains(lower, "@layer") {
-					append(texts, text)
-				}
+			}
+		case name == "style" && !in_foreign:
+			if !has_lexbor_stylesheet(child) {
+				continue // empty: nothing to apply or take out
+			}
+			// lexbor ignores the media attribute of <style>
+			lxb.lxb_html_style_element_remove(element)
+			if media, ok := lxb.element_attribute(element, "media"); ok && !media_query_list_matches(media, env) {
 				continue
 			}
-			find_style_elements(lxb_doc, child, env, texts)
+			append(sources, Sheet_Source{text = lxb.node_text_content(lxb_doc, child, context.temp_allocator), is_style = true})
+		case:
+			// a <style> in SVG or MathML is not an HTML one: lexbor makes no
+			// stylesheet for it, and taking it out would crash
+			find_stylesheets(lxb_doc, child, env, in_foreign || name == "svg" || name == "math", sources)
 		}
 	}
 }
 
-// The stylesheets parse attaches to the lexbor document: external ones, the
-// ones they @import, and the @media parts of <style> elements.
+// Whether lexbor made a stylesheet for a <style> element: only for exactly
+// one text child (lxb_html_style_element_parse). Otherwise its stylesheet is
+// NULL and lxb_html_style_element_remove must not be called.
+@(private)
+has_lexbor_stylesheet :: proc(node: ^lxb.Dom_Node) -> bool {
+	first := lxb.lxb_dom_node_first_child_noi(node)
+	return first != nil && first == lxb.lxb_dom_node_last_child_noi(node) && lxb.lxb_dom_node_type_noi(first) == .Text
+}
+
+// The stylesheets parse attaches to the lexbor document, in cascade order:
+// external ones, the ones they @import, and <style> elements.
 @(private)
 Sheets :: struct {
 	lxb_doc: ^lxb.Html_Document,
@@ -331,6 +341,19 @@ sheets_add :: proc(s: ^Sheets, css: string) {
 	}
 	lxb.lxb_html_document_stylesheet_attach_noi(s.lxb_doc, sheet)
 	append(&s.list, sheet)
+}
+
+// Adds the text of a <style> element: first what it @imports (relative to
+// the page), then its own rules.
+@(private)
+sheets_add_style :: proc(s: ^Sheets, css: string) {
+	imports, rest := split_imports(css)
+	for imp in imports {
+		if media_query_list_matches(imp.media, s.media) {
+			sheets_load(s, imp.href, "", 1)
+		}
+	}
+	sheets_add(s, apply_media_queries(rest, s.media, allocator = context.temp_allocator))
 }
 
 // Loads an external stylesheet: first the stylesheets it @imports (their
